@@ -55,10 +55,10 @@ python pluginadmin.py --help
 ```
 
 !!! note
-    Building the plugin shells out to `pyside6-rcc` to compile the Qt resources,
-    so the virtual environment's `bin` (or `Scripts`, on Windows) directory needs
-    to be on your `PATH`. Activating the environment takes care of that;
-    calling `.venv/bin/python pluginadmin.py build` without activating does not.
+    Building the plugin shells out to `pyside6-rcc` to compile the Qt resources.
+    It is looked up next to the Python interpreter that runs `pluginadmin.py`,
+    so `.venv/bin/python pluginadmin.py build` also works without activating
+    the environment.
 
 ## Install plugin into your local QGIS python plugins directory
 
@@ -75,6 +75,35 @@ will need to call this installation command again and potentially also restart Q
 ```
 python pluginadmin.py install
 ```
+
+The plugin is installed into the `default` profile of the QGIS user directory,
+whose location depends on the operating system:
+
+| System  | QGIS user directory                              |
+|---------|--------------------------------------------------|
+| Linux   | `~/.local/share/QGIS/QGIS<version>`              |
+| macOS   | `~/Library/Application Support/QGIS/QGIS<version>` |
+| Windows | `%APPDATA%\QGIS\QGIS<version>`                   |
+
+The following options control where and how the plugin is installed:
+
+- `--qgis-version` selects the QGIS major version (`3` or `4`), and therefore the
+  `QGIS3` or `QGIS4` user directory. When omitted, the one that exists is used. If
+  both or neither exist, it falls back to QGIS 3.
+- `--qgis-profile` selects the QGIS user profile (`default` when omitted).
+- `install --symlink` symlinks the `build/qgis_geonode` directory into the plugins
+  directory instead of copying it. Upon making changes to the code it is then
+  enough to run `python pluginadmin.py build`, without installing again.
+
+`--qgis-version` and `--qgis-profile` are global options, so they go before the
+command name:
+
+```
+python pluginadmin.py --qgis-version 4 install --symlink
+```
+
+The same global options apply to `python pluginadmin.py uninstall`, which also
+removes a symlinked installation.
 
 
 ## Running tests

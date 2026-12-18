@@ -1,9 +1,10 @@
 import configparser
 import datetime as dt
+import os
 import re
-import shlex
 import shutil
 import subprocess
+import sys
 import typing
 import zipfile
 from dataclasses import dataclass
@@ -29,24 +30,52 @@ class GithubRelease:
 
 
 @app.callback()
-def main(context: typer.Context, verbose: bool = False, qgis_profile: str = "default"):
+def main(
+    context: typer.Context,
+    verbose: bool = False,
+    qgis_profile: str = "default",
+    qgis_version: typing.Optional[int] = typer.Option(
+        None,
+        help=(
+            "QGIS major version (3 or 4) whose user profile is targeted by "
+            "install/uninstall. When omitted it is detected from the existing "
+            "profile directories, falling back to 3."
+        ),
+    ),
+):
     """Perform various development-oriented tasks for this plugin"""
     context.obj = {
         "verbose": verbose,
         "qgis_profile": qgis_profile,
+        "qgis_version": qgis_version,
     }
 
 
 @app.command()
-def install(context: typer.Context):
+def install(
+    context: typer.Context,
+    symlink: bool = typer.Option(
+        False,
+        help=(
+            "Symlink the build directory into QGIS' plugins dir instead of "
+            "copying it, so that later `build` runs are picked up without "
+            "reinstalling."
+        ),
+    ),
+):
     """Deploy plugin to QGIS' plugins dir"""
     _log("Uninstalling...", context=context)
     uninstall(context)
     _log("Building...", context=context)
     built_dir = build(context, clean=True)
     base_target_dir = _get_qgis_root_dir(context) / "python/plugins" / SRC_NAME
-    _log(f"Copying built plugin to {base_target_dir}...", context=context)
-    shutil.copytree(built_dir, base_target_dir)
+    base_target_dir.parent.mkdir(parents=True, exist_ok=True)
+    if symlink:
+        _log(f"Symlinking built plugin to {base_target_dir}...", context=context)
+        base_target_dir.symlink_to(built_dir, target_is_directory=True)
+    else:
+        _log(f"Copying built plugin to {base_target_dir}...", context=context)
+        shutil.copytree(built_dir, base_target_dir)
     _log(f"Installed {str(built_dir)!r} into {str(base_target_dir)!r}", context=context)
 
 
@@ -54,7 +83,10 @@ def install(context: typer.Context):
 def uninstall(context: typer.Context):
     """Remove plugin from QGIS' plugins directory"""
     base_target_dir = _get_qgis_root_dir(context) / "python/plugins" / SRC_NAME
-    shutil.rmtree(str(base_target_dir), ignore_errors=True)
+    if base_target_dir.is_symlink():
+        base_target_dir.unlink()
+    else:
+        shutil.rmtree(str(base_target_dir), ignore_errors=True)
     _log(f"Removed {str(base_target_dir)!r}", context=context)
 
 
@@ -144,7 +176,15 @@ def compile_resources(
     target_path = output_dir / "resources.py"
     target_path.parent.mkdir(parents=True, exist_ok=True)
     _log(f"compile_resources target_path: {target_path}", context=context)
-    subprocess.run(shlex.split(f"pyside6-rcc -g python -o {target_path.as_posix()} {resources_path.as_posix()}"))
+    # prefer the pyside6-rcc that lives next to the running interpreter, so
+    # that the command also works when the virtual env is not activated
+    rcc_name = "pyside6-rcc.exe" if sys.platform == "win32" else "pyside6-rcc"
+    rcc_path = Path(sys.executable).parent / rcc_name
+    rcc = str(rcc_path) if rcc_path.is_file() else rcc_name
+    subprocess.run(
+        [rcc, "-g", "python", "-o", str(target_path), str(resources_path)],
+        check=True,
+    )
 
     s = target_path.read_text(encoding="utf-8")
     s = re.sub(r"from PySide6 import (\w+)", r"from qgis.PyQt import \1", s)
@@ -308,10 +348,25 @@ def _log(msg, *args, context: typing.Optional[typer.Context] = None, **kwargs):
         typer.echo(msg, *args, **kwargs)
 
 
+def _get_qgis_base_dir() -> Path:
+    """Return the platform-specific directory that holds the QGIS<n> user dirs"""
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Application Support/QGIS"
+    if sys.platform == "win32":
+        return Path(os.getenv("APPDATA", Path.home() / "AppData/Roaming")) / "QGIS"
+    return Path.home() / ".local/share/QGIS"
+
+
 def _get_qgis_root_dir(context: typing.Optional[typer.Context] = None) -> Path:
-    return (
-        Path.home() / f".local/share/QGIS/QGIS3/profiles/{context.obj['qgis_profile']}"
-    )
+    context_user_data = (context.obj or {}) if context is not None else {}
+    profile = context_user_data.get("qgis_profile", "default")
+    version = context_user_data.get("qgis_version")
+    base_dir = _get_qgis_base_dir()
+    if version is None:
+        # use the only QGIS version that has a user dir, defaulting to QGIS 3
+        existing = [v for v in (3, 4) if (base_dir / f"QGIS{v}").is_dir()]
+        version = existing[0] if len(existing) == 1 else 3
+    return base_dir / f"QGIS{version}" / "profiles" / profile
 
 
 def _get_existing_releases(
