@@ -68,3 +68,22 @@ def test_cancelling_the_connection_test_keeps_a_working_connection(
     assert dialog.connection_pb.text() == original_text
     assert dialog.options_gb.isEnabled()
     assert _ok_button(dialog).isEnabled()
+
+
+def test_wfs_version_detection_can_be_cancelled_from_its_button(
+    qgis_application, qtbot
+):
+    dialog = _edit_dialog(qtbot)
+    original_text = dialog.detect_wfs_version_pb.text()
+
+    dialog.detect_wfs_version()
+    assert dialog.detect_wfs_version_pb.text() == "Cancel"
+    assert dialog.detect_wfs_version_pb.isEnabled()
+    assert not dialog.wfs_version_cb.isEnabled()
+    assert not dialog.page_size_sb.isEnabled()
+    with qtbot.waitSignal(dialog.discovery_task.finished, timeout=5000):
+        dialog.detect_wfs_version_pb.click()
+
+    assert dialog.detect_wfs_version_pb.text() == original_text
+    assert dialog.wfs_version_cb.isEnabled()
+    assert dialog.page_size_sb.isEnabled()

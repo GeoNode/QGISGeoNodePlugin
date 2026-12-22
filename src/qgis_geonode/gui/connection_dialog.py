@@ -64,6 +64,8 @@ class ConnectionDialog(QtWidgets.QDialog, DialogUi):
             self.buttonBox,
             self.authcfg_acs,
             self.options_gb,
+            self.page_size_sb,
+            self.wfs_version_cb,
             self.connection_details,
             self.detected_version_gb,
         ]
@@ -183,6 +185,8 @@ class ConnectionDialog(QtWidgets.QDialog, DialogUi):
     def detect_wfs_version(self):
         for widget in self._widgets_to_toggle_during_connection_test:
             widget.setEnabled(False)
+        # the group holds the button that becomes "Cancel"
+        self.options_gb.setEnabled(True)
         current_settings = self.get_connection_settings()
         query = QtCore.QUrlQuery()
         query.addQueryItem("service", "WFS")
