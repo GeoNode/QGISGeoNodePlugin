@@ -354,3 +354,24 @@ def test_sorting_and_pagination_are_disabled_on_unusable_connection(
         widget.connections_cmb.setCurrentIndex(index)
         qtbot.wait(100)
         assert [control.isEnabled() for control in controls] == [expected] * 3
+
+
+def test_enter_in_title_does_not_search_during_the_connection_check(
+    servers, make_widget, qtbot, monkeypatch
+):
+    servers.serve(URL_A, GEONODE_4_ROOT, delay_ms=200)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    searches = []
+    widget.search_started.connect(lambda: searches.append(True))
+    check = widget.discovery_task
+    qtbot.keyClick(widget.title_le, QtCore.Qt.Key.Key_Return)
+    assert searches == []
+    assert servers.probed == [URL_A]
+    assert widget.discovery_task is check
+    assert widget.message_bar.currentItem().text() == "Checking connection..."
+    qtbot.wait(300)
+    # the check is over: Enter searches
+    monkeypatch.setattr(widget.api_client, "get_dataset_list", mock.Mock())
+    qtbot.keyClick(widget.title_le, QtCore.Qt.Key.Key_Return)
+    assert searches == [True]

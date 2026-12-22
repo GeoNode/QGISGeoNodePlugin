@@ -316,6 +316,8 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
         else:
             # Cache cold (or known-not-supported); probe and apply on completion.
             self.api_client = None
+            # no searching until the check ends
+            self.update_gui(current_connection)
             self.toggle_search_buttons(enable=False)
             self.discover_api_client(self._apply_active_connection, current_connection)
             self.show_message(
