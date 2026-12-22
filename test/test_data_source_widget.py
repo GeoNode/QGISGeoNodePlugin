@@ -256,3 +256,29 @@ def test_finished_probe_is_deleted(servers, make_widget, qtbot):
     assert len(widget.findChildren(_FakeProbe)) == 1
     qtbot.wait(100)
     assert widget.findChildren(_FakeProbe) == []
+
+
+def _search_buttons_enabled(widget) -> typing.List[bool]:
+    buttons = (widget.search_btn, widget.previous_btn, widget.next_btn)
+    return [button.isEnabled() for button in buttons]
+
+
+@pytest.mark.parametrize(
+    "api_root",
+    [
+        pytest.param(UNREACHABLE, id="unreachable"),
+        pytest.param(GEONODE_3_ROOT, id="geonode-3"),
+    ],
+)
+def test_search_buttons_are_disabled_on_unusable_connection(
+    servers, make_widget, qtbot, api_root
+):
+    servers.serve(URL_A, api_root)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    qtbot.wait(100)
+    assert _search_buttons_enabled(widget) == [False, False, False]
+    # the end of a search enables the search controls again
+    widget.search_geonode()
+    qtbot.wait(100)
+    assert _search_buttons_enabled(widget) == [False, False, False]

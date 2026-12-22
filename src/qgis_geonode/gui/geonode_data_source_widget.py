@@ -337,7 +337,6 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
                 message = tr(_INVALID_CONNECTION_MESSAGE)
             self.show_message(message, level=qgis.core.Qgis.Critical)
             self.api_client = None
-            self.toggle_search_buttons(enable=False)
         else:
             self.api_client = get_geonode_client(current_connection)
             if self.api_client:
@@ -346,6 +345,9 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
                 self.api_client.search_error_received.connect(self.handle_search_error)
             self.toggle_search_buttons(enable=True)
         self.update_gui(current_connection)
+        if self.api_client is None:
+            # update_gui() enables every search control
+            self.toggle_search_buttons(enable=False)
 
     def toggle_search_buttons(self, enable: typing.Optional[bool] = None):
         enable_search = False
