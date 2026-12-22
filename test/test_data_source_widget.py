@@ -1,0 +1,219 @@
+"""Connection probing in ``GeonodeDataSourceWidget``.
+
+``probe_api_client`` is replaced by a fake that answers after a set delay, so
+the tests count probes without touching the network. Connections are saved in
+a test-only settings group.
+"""
+
+import json
+import sys
+import types
+import typing
+import uuid
+from unittest import mock
+
+import pytest
+import qgis.core
+import qgis.gui
+from qgis.PyQt import QtCore, QtWidgets
+
+from qgis_geonode import apiclient, conf
+from qgis_geonode.httpclient import (
+    ErrorKind,
+    NetworkError,
+    NetworkResponse,
+    RequestToPerform,
+)
+
+# generated file, absent from a source checkout
+sys.modules.setdefault(
+    "qgis_geonode.resources", types.ModuleType("qgis_geonode.resources")
+)
+
+SETTINGS_GROUP = "qgis_geonode_test_data_source_widget"
+
+GEONODE_4_ROOT = {"datasets": "", "resources": ""}
+GEONODE_3_ROOT = {"layers": "", "resources": ""}
+UNREACHABLE = None
+
+URL_A = "http://a.example"
+
+
+class _FakeProbe(QtCore.QObject):
+    """Stands in for the ``Request`` returned by ``probe_api_client``."""
+
+    finished = QtCore.pyqtSignal(object)
+
+    def __init__(
+        self,
+        base_url: str,
+        api_root: typing.Optional[typing.Dict],
+        delay_ms: int,
+        parent: typing.Optional[QtCore.QObject] = None,
+    ):
+        super().__init__(parent)
+        self._base_url = base_url
+        self._api_root = api_root
+        self._completed = False
+        self._timer = QtCore.QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._answer)
+        self._timer.start(delay_ms)
+
+    def cancel(self) -> None:
+        self._finish(error_kind=ErrorKind.CANCELLED)
+
+    def _answer(self) -> None:
+        if self._api_root is None:
+            self._finish(error_kind=ErrorKind.TRANSPORT)
+        else:
+            self._finish(body=json.dumps(self._api_root).encode())
+
+    def _finish(
+        self, body: bytes = b"", error_kind: typing.Optional[ErrorKind] = None
+    ) -> None:
+        if self._completed:
+            return
+        self._completed = True
+        self._timer.stop()
+        url = f"{self._base_url}/api/v2/"
+        error = None
+        if error_kind is not None:
+            error = NetworkError(kind=error_kind, url=url, message="fake")
+        response = NetworkResponse(
+            request=RequestToPerform(url=QtCore.QUrl(url)),
+            http_status=200 if error is None else None,
+            body=body,
+            error=error,
+        )
+        apiclient._ingest_probe_response(self._base_url, response)
+        self.finished.emit(response)
+
+
+class _FakeServers:
+    """What each base url answers on ``/api/v2/``, and which urls got probed."""
+
+    def __init__(self):
+        self.probed: typing.List[str] = []
+        self._answers: typing.Dict[str, typing.Tuple[typing.Optional[dict], int]] = {}
+
+    def serve(
+        self, base_url: str, api_root: typing.Optional[typing.Dict], delay_ms: int = 0
+    ) -> None:
+        self._answers[base_url] = (api_root, delay_ms)
+
+    def probe_api_client(
+        self, base_url, auth_config=None, timeout_ms=5000, parent=None
+    ) -> _FakeProbe:
+        self.probed.append(base_url)
+        api_root, delay_ms = self._answers[base_url]
+        return _FakeProbe(base_url, api_root, delay_ms, parent=parent)
+
+
+def _add_connection(name: str, base_url: str, current: bool = False) -> None:
+    connection = conf.ConnectionSettings(
+        id=uuid.uuid4(), name=name, base_url=base_url, page_size=10
+    )
+    conf.settings_manager.save_connection_settings(connection)
+    if current:
+        conf.settings_manager.set_current_connection(connection.id)
+
+
+@pytest.fixture
+def widget_module(qgis_application, monkeypatch):
+    # imported here: loading the widget's .ui file needs a running QgsApplication
+    from qgis_geonode.gui import geonode_data_source_widget
+
+    map_canvas = qgis.gui.QgsMapCanvas()
+    monkeypatch.setattr(
+        geonode_data_source_widget,
+        "iface",
+        mock.Mock(**{"mapCanvas.return_value": map_canvas}),
+    )
+    return geonode_data_source_widget
+
+
+@pytest.fixture
+def servers(widget_module, monkeypatch):
+    # keep the developer's saved connections out of reach
+    monkeypatch.setattr(conf.settings_manager, "BASE_GROUP_NAME", SETTINGS_GROUP)
+    qgis.core.QgsSettings().remove(SETTINGS_GROUP)
+    apiclient.invalidate_api_cache()
+    fake_servers = _FakeServers()
+    monkeypatch.setattr(
+        widget_module, "probe_api_client", fake_servers.probe_api_client
+    )
+    yield fake_servers
+    apiclient.invalidate_api_cache()
+    qgis.core.QgsSettings().remove(SETTINGS_GROUP)
+
+
+@pytest.fixture
+def make_widget(widget_module, servers):
+    # the widget looks for the data source manager's stack in its parent
+    parent = QtWidgets.QWidget()
+    stack = QtWidgets.QStackedWidget(parent)
+    stack.setObjectName("mOptionsStackedWidget")
+
+    def factory():
+        return widget_module.GeonodeDataSourceWidget(
+            parent,
+            QtCore.Qt.WindowType.Widget,
+            qgis.core.QgsProviderRegistry.WidgetMode.Embedded,
+        )
+
+    yield factory
+    # destroy the widget now, together with any probe still pending
+    parent.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(parent, QtCore.QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.parametrize(
+    "api_root",
+    [
+        pytest.param(UNREACHABLE, id="unreachable"),
+        pytest.param(GEONODE_3_ROOT, id="geonode-3"),
+    ],
+)
+def test_unusable_connection_is_probed_once(servers, make_widget, qtbot, api_root):
+    servers.serve(URL_A, api_root)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    qtbot.wait(200)
+    assert servers.probed == [URL_A]
+    assert widget.api_client is None
+
+
+def test_valid_connection_is_activated_after_one_probe(servers, make_widget, qtbot):
+    servers.serve(URL_A, GEONODE_4_ROOT)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    qtbot.wait(200)
+    assert servers.probed == [URL_A]
+    assert widget.api_client.base_url == URL_A
+    assert widget.search_btn.isEnabled()
+
+
+def test_cancelling_the_connection_check_ends_it(servers, make_widget, qtbot):
+    servers.serve(URL_A, GEONODE_4_ROOT, delay_ms=60000)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    widget.discovery_task.cancel()
+    qtbot.wait(200)
+    assert servers.probed == [URL_A]
+    assert widget.api_client is None
+
+
+def test_search_on_unusable_connection_probes_once(
+    servers, make_widget, widget_module, qtbot
+):
+    servers.serve(URL_A, UNREACHABLE)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    qtbot.wait(100)
+    messages = []
+    widget.search_finished.connect(messages.append)
+    widget.search_geonode()
+    qtbot.wait(200)
+    assert servers.probed == [URL_A, URL_A]
+    assert messages == [widget_module._INVALID_CONNECTION_MESSAGE]

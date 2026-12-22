@@ -503,12 +503,9 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
         *next_args,
         **next_kwargs,
     ):
-        current_connection = conf.settings_manager.get_current_connection_settings()
-        conf.settings_manager.save_connection_settings(current_connection)
-        self.update_connections_combobox()
         next_(*next_args, **next_kwargs)
 
-    def search_geonode(self, reset_pagination: bool = False):
+    def search_geonode(self, reset_pagination: bool = False, probed: bool = False):
         search_params = self.get_search_filters()
 
         if len(search_params.layer_types) == 0:
@@ -526,12 +523,14 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
         if support is ApiSupport.UNSUPPORTED:
             # settled rejection - discover_api_client would just loop back here
             self.search_finished.emit(api_support_check().unsupported_message())
-        elif support is not ApiSupport.SUPPORTED:
+        elif support is not ApiSupport.SUPPORTED and not probed:
             # cache cold or stale
             self.discover_api_client(
-                next_=self.search_geonode, reset_pagination=reset_pagination
+                next_=self.search_geonode,
+                reset_pagination=reset_pagination,
+                probed=True,
             )
-        elif self.api_client is None:
+        elif support is not ApiSupport.SUPPORTED or self.api_client is None:
             self.search_finished.emit(tr(_INVALID_CONNECTION_MESSAGE))
         else:
             self.api_client.get_dataset_list(search_params)
