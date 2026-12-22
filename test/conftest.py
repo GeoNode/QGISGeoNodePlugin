@@ -1,5 +1,7 @@
 import multiprocessing
 import os
+import socket
+import time
 from pathlib import Path
 from wsgiref.simple_server import make_server
 
@@ -32,6 +34,16 @@ def _spawn_geonode_server(port=9000):
         http_server.serve_forever()
 
 
+def _wait_for_port(port, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+            return
+        except OSError:
+            time.sleep(0.1)
+
+
 @pytest.fixture(scope="session")
 def mock_geonode_server():
     """Spawn a new GeoNode-like http server in a new process
@@ -46,6 +58,7 @@ def mock_geonode_server():
     process = multiprocessing.Process(target=_spawn_geonode_server)
     print("starting mock GeoNode server...")
     process.start()
+    _wait_for_port(9000)
     yield
     print("terminating mock GeoNode server...")
     process.terminate()
