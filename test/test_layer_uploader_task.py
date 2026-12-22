@@ -150,3 +150,37 @@ def test_poll_answered_while_cancelling_is_reported_as_cancelled(qgis_applicatio
 
     assert response.error is not None
     assert response.error.kind == ErrorKind.CANCELLED
+
+
+def _shapefile_uploader_task(shp_path):
+    layer = qgis.core.QgsVectorLayer(str(shp_path), "roads", "ogr")
+    assert layer.isValid()
+    return LayerUploaderTask(
+        layer=layer,
+        upload_url=QtCore.QUrl(f"{MOCK_BASE}/api/v2/uploads/upload"),
+        allow_public_access=False,
+        authcfg="",
+        network_task_timeout=10000,
+    )
+
+
+def test_shapefile_missing_a_sidecar_is_not_uploadable_as_is(
+    qgis_application, tmp_path
+):
+    shp_path = tmp_path / "roads.shp"
+    options = qgis.core.QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = "ESRI Shapefile"
+    qgis.core.QgsVectorFileWriter.writeAsVectorFormatV3(
+        qgis.core.QgsVectorLayer("Point?crs=EPSG:4326", "roads", "memory"),
+        str(shp_path),
+        qgis.core.QgsCoordinateTransformContext(),
+        options,
+    )
+    prj_path = shp_path.with_suffix(".prj")
+    # not written where the PROJ database is unavailable
+    prj_path.touch()
+    assert _shapefile_uploader_task(shp_path)._is_layer_uploadable()
+
+    prj_path.unlink()
+
+    assert not _shapefile_uploader_task(shp_path)._is_layer_uploadable()

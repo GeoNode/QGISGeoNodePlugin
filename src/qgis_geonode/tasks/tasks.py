@@ -581,7 +581,16 @@ class LayerUploaderTask(qgis.core.QgsTask):
             return False
         # a layer read from inside a zip (or any other GDAL virtual path) has a
         # .shp/.tif URI that QFile cannot open - export it to a temp dir instead
-        return Path(fragment).is_file()
+        path = Path(fragment)
+        if not path.is_file():
+            return False
+        if extension == self.VECTOR_UPLOAD_FORMAT.file_extension:
+            # these are uploaded along with the .shp
+            return all(
+                path.with_suffix(f".{sidecar}").is_file()
+                for sidecar in ("dbf", "prj", "shx")
+            )
+        return True
 
     def _export_layer_to_temp_dir(
         self,
