@@ -73,12 +73,17 @@ def pristine_api_state():
     apiclient.invalidate_api_cache()
 
 
-def _probe(body: bytes, http_status: int = 200, failed: bool = False) -> None:
+def _probe(
+    body: bytes,
+    http_status: typing.Optional[int] = 200,
+    failed: bool = False,
+    kind: ErrorKind = ErrorKind.TRANSPORT,
+) -> None:
     """Feed a response through the probe ingestion path."""
     error = None
     if failed:
         error = NetworkError(
-            kind=ErrorKind.TRANSPORT,
+            kind=kind,
             url=BASE_URL,
             message="boom",
             http_status=http_status,
@@ -119,6 +124,13 @@ def test_a_non_api_root_is_unknown_rather_than_rejected(body, http_status, faile
     _probe(body, http_status=http_status, failed=failed)
     assert apiclient.api_client_support(BASE_URL) is apiclient.ApiSupport.UNKNOWN
     assert not apiclient.is_api_client_supported(BASE_URL)
+
+
+def test_a_cancelled_probe_keeps_the_previous_verdict():
+    _probe(json.dumps(GEONODE_5_ROOT).encode())
+    _probe(b"", http_status=None, failed=True, kind=ErrorKind.CANCELLED)
+    assert apiclient.api_client_support(BASE_URL) is apiclient.ApiSupport.SUPPORTED
+    assert apiclient.has_metadata_api(BASE_URL)
 
 
 def test_unprobed_url_is_unknown():

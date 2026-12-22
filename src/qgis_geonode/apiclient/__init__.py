@@ -8,7 +8,7 @@ import typing
 
 from qgis.PyQt import QtCore
 
-from ..httpclient import NetworkResponse, Request, RequestToPerform
+from ..httpclient import ErrorKind, NetworkResponse, Request, RequestToPerform
 from ..utils import tr
 
 SUPPORTED_API_CLIENT = "/api/v2/"
@@ -158,6 +158,8 @@ def probe_api_client(
 
 
 def _ingest_probe_response(base_url: str, response: NetworkResponse) -> None:
+    if response.error is not None and response.error.kind is ErrorKind.CANCELLED:
+        return  # says nothing about the instance
     root: typing.Optional[typing.Dict] = None
     support = ApiSupport.UNKNOWN
     if response.ok and response.http_status == 200:

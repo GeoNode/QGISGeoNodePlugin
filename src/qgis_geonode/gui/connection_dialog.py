@@ -22,7 +22,7 @@ from ..apiclient import (
     is_api_client_supported,
 )
 from ..conf import ConnectionSettings, WfsVersion, settings_manager, plugin_metadata
-from ..httpclient import Request, NetworkResponse, RequestToPerform
+from ..httpclient import ErrorKind, Request, NetworkResponse, RequestToPerform
 from ..utils import tr
 from packaging import version as packaging_version
 
@@ -240,14 +240,20 @@ class ConnectionDialog(QtWidgets.QDialog, DialogUi):
         # before this one runs, so api_client_support reflects the probe
         # outcome.
         self._test_connection_probe.finished.connect(
-            lambda _response, url=current_settings.base_url: self.handle_discovery_test(
-                api_client_support(url)
+            lambda response, url=current_settings.base_url: self.handle_discovery_test(
+                api_client_support(url),
+                cancelled=response.error is not None
+                and response.error.kind is ErrorKind.CANCELLED,
             )
         )
 
-    def handle_discovery_test(self, support: ApiSupport):
+    def handle_discovery_test(self, support: ApiSupport, cancelled: bool = False):
         self._restore_button(self.connection_pb, self.test_connection)
         self.enable_post_test_connection_buttons()
+        if cancelled:
+            self.bar.clearWidgets()
+            self.update_connection_details()
+            return
 
         if support is ApiSupport.SUPPORTED:
             message = "Connection is valid"
