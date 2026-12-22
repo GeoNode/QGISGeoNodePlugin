@@ -364,6 +364,10 @@ class LayerUploaderTask(qgis.core.QgsTask):
         )
         loop.exec()
         cancel_timer.stop()
+        # destroy the reply now: it keeps the uploaded files open
+        QtCore.QCoreApplication.sendPostedEvents(
+            None, QtCore.QEvent.Type.DeferredDelete
+        )
 
     def _poll_execution_status(self, execution_id: str) -> NetworkResponse:
         """Poll the executionrequest endpoint until the import terminates.

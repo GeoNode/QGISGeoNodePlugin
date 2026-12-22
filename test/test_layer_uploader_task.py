@@ -16,7 +16,7 @@ shapefile-export pipeline.
 
 import pytest
 import qgis.core
-from qgis.PyQt import QtCore, QtNetwork
+from qgis.PyQt import QtCore, QtNetwork, sip
 
 from qgis_geonode.httpclient import ErrorKind, NetworkResponse
 from qgis_geonode.tasks.tasks import LayerUploaderTask
@@ -184,3 +184,54 @@ def test_shapefile_missing_a_sidecar_is_not_uploadable_as_is(
     prj_path.unlink()
 
     assert not _shapefile_uploader_task(shp_path)._is_layer_uploadable()
+
+
+class _FileUploaderTask(_StubbedUploaderTask):
+    """Upload a real file and record whether it was released in time."""
+
+    def __init__(self, file_path, **kwargs):
+        super().__init__(**kwargs)
+        self.file_path = file_path
+        self.file = None
+        self.released_before_finished = None
+
+    def _prepare_multipart(self, source_path, sld_path=None):
+        multipart = super()._prepare_multipart(source_path, sld_path=sld_path)
+        self.file = QtCore.QFile(str(self.file_path), multipart)
+        assert self.file.open(QtCore.QIODevice.OpenModeFlag.ReadOnly)
+        part = QtNetwork.QHttpPart()
+        part.setHeader(
+            QtNetwork.QNetworkRequest.KnownHeaders.ContentDispositionHeader,
+            'form-data; name="base_file"; filename="data.bin"',
+        )
+        part.setBodyDevice(self.file)
+        multipart.append(part)
+        return multipart
+
+    def finished(self, result):
+        self.released_before_finished = sip.isdeleted(self.file)
+        super().finished(result)
+
+
+def test_upload_files_are_released_before_the_task_finishes(
+    qgis_application, mock_geonode_server, qtbot, tmp_path
+):
+    file_path = tmp_path / "data.bin"
+    file_path.write_bytes(b"x" * 1024)
+    layer = qgis.core.QgsVectorLayer("Point?crs=EPSG:4326", "file-test-layer", "memory")
+    task = _FileUploaderTask(
+        file_path,
+        layer=layer,
+        upload_url=QtCore.QUrl(f"{MOCK_BASE}/httpclient/status/400"),
+        allow_public_access=False,
+        authcfg="",
+        network_task_timeout=10000,
+    )
+
+    with qtbot.waitSignal(task.task_done, timeout=10000) as blocker:
+        qgis.core.QgsApplication.taskManager().addTask(task)
+
+    assert blocker.args == [False]
+    assert task.response.error.http_status == 400
+    # finished() removes the temp dir, which fails on Windows for an open file
+    assert task.released_before_finished

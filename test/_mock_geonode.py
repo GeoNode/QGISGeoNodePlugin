@@ -21,7 +21,7 @@ ROOT = Path(__file__).parent / "_mock_geonode_data"
 # they don't interact with the GeoNode-shaped fixtures above.
 
 
-@geonode_flask_app.route("/httpclient/status/<int:code>")
+@geonode_flask_app.route("/httpclient/status/<int:code>", methods=["GET", "POST"])
 def _mock_status_code(code):
     return Response(f"status {code}", status=code, mimetype="text/plain")
 
