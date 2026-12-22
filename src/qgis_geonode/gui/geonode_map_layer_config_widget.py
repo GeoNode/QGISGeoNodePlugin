@@ -27,7 +27,6 @@ from ..apiclient import (
     models,
     has_metadata_api,
     probe_api_client,
-    SUPPORTED_API_CLIENT,
 )
 from ..httpclient import (
     HttpMethod,
@@ -66,6 +65,7 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
     _apply_geonode_metadata: bool
     _layer_upload_api_client: typing.Optional[base.BaseGeonodeClient]
     _api_client: typing.Optional[base.BaseGeonodeClient]
+    _has_metadata_api: bool
     _download_style_request: typing.Optional[Request]
     _upload_style_request: typing.Optional[Request]
     _upload_metadata_request: typing.Optional[Request]
@@ -116,8 +116,10 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
         self._apply_geonode_metadata = False
         self.layer = layer
         self._layer_upload_api_client = None
+        self._has_metadata_api = False
         if self.connection_settings is not None:
             self._api_client = get_geonode_client(self.connection_settings)
+            self._has_metadata_api = has_metadata_api(self.connection_settings.base_url)
         else:
             self._api_client = None
         self._connection_probes: typing.List[Request] = []
@@ -369,13 +371,9 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
     def upload_metadata(self) -> None:
         self.apply()
         current_metadata = self.layer.metadata()
-        dataset_link = self.get_dataset().link
-        base_url = dataset_link.split(SUPPORTED_API_CLIENT)[0]
-
+        dataset = self.get_dataset()
         metadata_link = (
-            self.get_dataset().metadata_link
-            if has_metadata_api(base_url)
-            else dataset_link
+            dataset.metadata_link if self._has_metadata_api else dataset.link
         )
 
         self._upload_metadata_request = Request(parent=self)
@@ -586,6 +584,7 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
             is not None
         ):
             self._api_client = get_geonode_client(self.connection_settings)
+            self._has_metadata_api = has_metadata_api(self.connection_settings.base_url)
             self._toggle_geonode_layer_controls()
 
     def _refresh_upload_connections(self) -> None:
