@@ -193,6 +193,7 @@ class LayerUploaderTask(qgis.core.QgsTask):
 
     _POLL_INTERVAL_MS = 3000
     _POLL_OVERALL_TIMEOUT_MS = 60 * 60 * 1000
+    _POLL_MAX_CONSECUTIVE_FAILURES = 5
     _CANCEL_CHECK_INTERVAL_MS = 100
 
     layer: qgis.core.QgsMapLayer
@@ -381,6 +382,7 @@ class LayerUploaderTask(qgis.core.QgsTask):
         )
         deadline_ms = self._POLL_OVERALL_TIMEOUT_MS
         elapsed_ms = 0
+        failed_polls = 0
         last_response: typing.Optional[NetworkResponse] = None
 
         while not self.isCanceled() and elapsed_ms < deadline_ms:
@@ -391,11 +393,15 @@ class LayerUploaderTask(qgis.core.QgsTask):
             if self.isCanceled():
                 break
             if last_response is None or not last_response.ok:
-                return last_response or self._synthesise_error_response(
-                    poll_url, "Upload tracking failed: empty response"
-                )
-
-            status = self._parse_execution_status(last_response.body)
+                failed_polls += 1
+                if failed_polls == self._POLL_MAX_CONSECUTIVE_FAILURES:
+                    return last_response or self._synthesise_error_response(
+                        poll_url, "Upload tracking failed: empty response"
+                    )
+                status = None
+            else:
+                failed_polls = 0
+                status = self._parse_execution_status(last_response.body)
             if status == "finished":
                 return last_response
             if status == "failed":
@@ -413,8 +419,6 @@ class LayerUploaderTask(qgis.core.QgsTask):
             elapsed_ms += self._POLL_INTERVAL_MS
 
         if self.isCanceled():
-            if last_response is not None and not last_response.ok:
-                return last_response
             return self._synthesise_error_response(
                 poll_url, "Upload tracking cancelled", kind=ErrorKind.CANCELLED
             )

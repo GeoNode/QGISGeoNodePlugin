@@ -61,6 +61,21 @@ def _mock_execution_running(execution_id):
     return {"request": {"status": "running"}}
 
 
+_flaky_execution_polls = {}
+
+
+@geonode_flask_app.route(
+    "/api/v2/executionrequest/flaky/<int:failures>/<run_id>/<execution_id>"
+)
+def _mock_execution_flaky(failures, run_id, execution_id):
+    """Fail the first ``failures`` polls of a run, then report it finished."""
+    polls = _flaky_execution_polls.get(run_id, 0) + 1
+    _flaky_execution_polls[run_id] = polls
+    if polls <= failures:
+        return Response("unavailable", status=503, mimetype="text/plain")
+    return {"request": {"status": "finished"}}
+
+
 @geonode_flask_app.route("/api/v2/datasets/")
 def _mock_layer_list():
     query_string = urllib.parse.unquote(request.query_string.decode("utf-8"))

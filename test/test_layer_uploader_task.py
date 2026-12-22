@@ -14,6 +14,8 @@ nested ``QEventLoop`` in ``run()`` to the in-flight ``Request``, not the
 shapefile-export pipeline.
 """
 
+import uuid
+
 import pytest
 import qgis.core
 from qgis.PyQt import QtCore, QtNetwork, sip
@@ -97,7 +99,7 @@ def test_layer_uploader_task_cancellation(
     assert not [r.message for r in qtlog.records if "another thread" in r.message]
 
 
-def _polling_task(task_class=_StubbedUploaderTask):
+def _polling_task(task_class=_StubbedUploaderTask, status_path="executionrequest"):
     layer = qgis.core.QgsVectorLayer("Point?crs=EPSG:4326", "poll-test-layer", "memory")
     assert layer.isValid()
     return task_class(
@@ -107,7 +109,7 @@ def _polling_task(task_class=_StubbedUploaderTask):
         authcfg="",
         network_task_timeout=10000,
         execution_request_url_template=(
-            f"{MOCK_BASE}/api/v2/executionrequest/{{execution_id}}"
+            f"{MOCK_BASE}/api/v2/{status_path}/{{execution_id}}"
         ),
     )
 
@@ -116,9 +118,8 @@ def test_layer_uploader_task_cancellation_while_polling(
     qgis_application, mock_geonode_server, qtbot
 ):
     task = _polling_task()
-    qgis.core.QgsApplication.taskManager().addTask(task)
     with qtbot.waitSignal(task.upload_received, timeout=10000):
-        pass
+        qgis.core.QgsApplication.taskManager().addTask(task)
     # the first poll is answered at once: by now the task waits for the next one
     qtbot.wait(500)
     # shorter than the poll interval: the cancel must interrupt the wait
@@ -235,3 +236,60 @@ def test_upload_files_are_released_before_the_task_finishes(
     assert task.response.error.http_status == 400
     # finished() removes the temp dir, which fails on Windows for an open file
     assert task.released_before_finished
+
+
+class _FastPollingTask(_StubbedUploaderTask):
+    _POLL_INTERVAL_MS = 10
+
+
+def test_failed_status_polls_are_tolerated(
+    qgis_application, mock_geonode_server, qtbot
+):
+    failures = _FastPollingTask._POLL_MAX_CONSECUTIVE_FAILURES - 1
+    # the mock counts polls per run id
+    task = _polling_task(
+        _FastPollingTask,
+        status_path=f"executionrequest/flaky/{failures}/{uuid.uuid4().hex}",
+    )
+
+    with qtbot.waitSignal(task.task_done, timeout=10000) as blocker:
+        qgis.core.QgsApplication.taskManager().addTask(task)
+
+    assert blocker.args == [True]
+    assert task.response.ok
+
+
+def test_upload_fails_after_too_many_failed_status_polls(
+    qgis_application, mock_geonode_server, qtbot
+):
+    failures = _FastPollingTask._POLL_MAX_CONSECUTIVE_FAILURES
+    task = _polling_task(
+        _FastPollingTask,
+        status_path=f"executionrequest/flaky/{failures}/{uuid.uuid4().hex}",
+    )
+
+    with qtbot.waitSignal(task.task_done, timeout=10000) as blocker:
+        qgis.core.QgsApplication.taskManager().addTask(task)
+
+    assert blocker.args == [False]
+    assert task.response.error.http_status == 503
+
+
+class _CancelledAfterFailedPollTask(_StubbedUploaderTask):
+    """The cancel lands while waiting to retry a failed poll."""
+
+    def _dispatch_request_blocking(self, request):
+        self.response = LayerUploaderTask._synthesise_error_response(
+            request.url, "poll failed"
+        )
+
+    def _sleep_between_polls(self):
+        qgis.core.QgsTask.cancel(self)
+
+
+def test_cancel_after_a_failed_poll_is_reported_as_cancelled(qgis_application):
+    task = _polling_task(_CancelledAfterFailedPollTask)
+
+    response = task._poll_execution_status("x")
+
+    assert response.error.kind == ErrorKind.CANCELLED
