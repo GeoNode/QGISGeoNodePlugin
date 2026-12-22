@@ -1,4 +1,5 @@
 import typing
+import uuid
 from functools import partial
 from pathlib import Path
 
@@ -197,9 +198,7 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
         self.search_btn.setDefault(True)
         self.restore_search_filters()
 
-        # this method calls connections_cmb.setCurrentIndex(), which in turn emits
-        # connections_cmb.currentIndexChanged, which causes
-        # self.activate_connection_configuration to run
+        # this also activates the current connection
         self.update_connections_combobox()
         self.title_le.returnPressed.connect(self.search_geonode)
         self._hide_core_geonode_provider()
@@ -274,29 +273,24 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
     def update_connections_combobox(self):
         """Populate the connections combobox with existing connection configurations
 
-        Also, set the currently selected combobox item accordingly.
+        Also, set the currently selected combobox item accordingly and activate it.
 
         """
 
+        # clear() and addItems() would activate other connections on the way
+        self.connections_cmb.blockSignals(True)
         self.connections_cmb.clear()
         existing_connections = conf.settings_manager.list_connections()
         if len(existing_connections) > 0:
-            # NOTE: self.connections_cmb.addItems() emits the currentIndexChanged
-            # signal with the index of the first element that gets added. This causes
-            # the self.activate_connection_configuration() method to run and eventually
-            # messes the current connection settings up. As such, we store the id of
-            # the current connection before adding items to the combo box and then,
-            # after having added them, manually set the current connection back to the
-            # original value
-            current_id = conf.settings_manager.get_current_connection_settings().id
             self.connections_cmb.addItems(conn.name for conn in existing_connections)
-            conf.settings_manager.set_current_connection(current_id)
             current_connection = conf.settings_manager.get_current_connection_settings()
             if current_connection is not None:
                 current_index = self.connections_cmb.findText(current_connection.name)
             else:
                 current_index = 0
             self.connections_cmb.setCurrentIndex(current_index)
+        self.connections_cmb.blockSignals(False)
+        self.activate_connection_configuration(self.connections_cmb.currentIndex())
 
     def activate_connection_configuration(self, index: int):
         self.toggle_connection_management_buttons()
@@ -482,6 +476,7 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
             timeout_ms=current_connection.network_requests_timeout,
             parent=self,
         )
+        task = self.discovery_task
         # A lambda — not partial — is required here. ``finished`` emits one
         # positional NetworkResponse; ``partial(handler, next_, *next_args)``
         # would *append* that NetworkResponse after the bound args, which
@@ -491,19 +486,24 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
         # current_connection)``). The lambda explicitly discards the
         # NetworkResponse — handle_api_client_discovery doesn't need it; the
         # api-support cache is the source of truth by the time it runs.
-        self.discovery_task.finished.connect(
+        task.finished.connect(
             lambda _response: self.handle_api_client_discovery(
-                next_, *next_args, **next_kwargs
+                task, current_connection.id, next_, *next_args, **next_kwargs
             )
         )
 
     def handle_api_client_discovery(
         self,
+        task: Request,
+        connection_id: uuid.UUID,
         next_: typing.Callable,
         *next_args,
         **next_kwargs,
     ):
-        next_(*next_args, **next_kwargs)
+        task.deleteLater()
+        # the probed connection may not be the current one anymore
+        if conf.settings_manager.is_current_connection(connection_id):
+            next_(*next_args, **next_kwargs)
 
     def search_geonode(self, reset_pagination: bool = False, probed: bool = False):
         search_params = self.get_search_filters()

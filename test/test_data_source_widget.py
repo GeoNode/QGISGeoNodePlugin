@@ -37,6 +37,7 @@ GEONODE_3_ROOT = {"layers": "", "resources": ""}
 UNREACHABLE = None
 
 URL_A = "http://a.example"
+URL_B = "http://b.example"
 
 
 class _FakeProbe(QtCore.QObject):
@@ -217,3 +218,41 @@ def test_search_on_unusable_connection_probes_once(
     qtbot.wait(200)
     assert servers.probed == [URL_A, URL_A]
     assert messages == [widget_module._INVALID_CONNECTION_MESSAGE]
+
+
+def test_only_the_current_connection_is_activated(servers, make_widget, qtbot):
+    # "a" is listed first and answers after "b"
+    servers.serve(URL_A, GEONODE_4_ROOT, delay_ms=100)
+    servers.serve(URL_B, GEONODE_4_ROOT)
+    _add_connection("a", URL_A)
+    _add_connection("b", URL_B, current=True)
+    widget = make_widget()
+    qtbot.wait(300)
+    assert widget.connections_cmb.currentText() == "b"
+    assert widget.api_client.base_url == URL_B
+    assert servers.probed == [URL_B]
+
+
+def test_probe_of_a_connection_left_meanwhile_is_ignored(servers, make_widget, qtbot):
+    servers.serve(URL_A, GEONODE_4_ROOT)
+    servers.serve(URL_B, GEONODE_4_ROOT, delay_ms=100)
+    _add_connection("a", URL_A, current=True)
+    _add_connection("b", URL_B)
+    widget = make_widget()
+    qtbot.wait(50)
+    # over to "b", then back to "a" while "b" is still being checked
+    widget.connections_cmb.setCurrentIndex(1)
+    widget.connections_cmb.setCurrentIndex(0)
+    qtbot.wait(300)
+    assert servers.probed == [URL_A, URL_B]
+    assert widget.connections_cmb.currentText() == "a"
+    assert widget.api_client.base_url == URL_A
+
+
+def test_finished_probe_is_deleted(servers, make_widget, qtbot):
+    servers.serve(URL_A, GEONODE_4_ROOT)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    assert len(widget.findChildren(_FakeProbe)) == 1
+    qtbot.wait(100)
+    assert widget.findChildren(_FakeProbe) == []
