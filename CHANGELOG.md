@@ -4,12 +4,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.2.0] - 2026-08-20
+## [2.2.0] - 2026-12-22
 
 ### Added
 - Introduced support for QGIS 4
+- Layer uploads are tracked until GeoNode completes the processing
+- Network operations can be cancelled
+- Search results can be sorted by creation date
+- The layer properties show the connection a GeoNode layer was loaded from
+### Fixed
+- Fixed the upload of layers loaded from zipped files
+- Fixed the upload of shapefiles with missing sidecar files
+- Fixed the style upload with GeoServer 3
+- Loading a raster via WCS never ended on an authenticated connection
+- Failed uploads were reported as successful
+- The ordering field was ignored when sorting search results
+- The connection test doesn't block the UI anymore and it honours the QGIS proxy and SSL settings
+- Upload, style and metadata controls disabled when opening the layer properties
+- Text and background colors follow the system palette
+- Connection timeouts longer than the QGIS network timeout were ignored
 ### Changed
 - Refactoring of the transport and the GeoNode client api code
+- GeoNode 3 connections are rejected with an explicit message
+- Search is disabled while a connection is being checked or when it is invalid
+- Explicit message when a raster layer cannot be loaded via WCS
+- Layers loaded from GeoNode cannot be uploaded to a different connection
+- Layer upload requires GeoNode 4.1 or newer
+- Replaced Poetry with a standard pyproject.toml setup
 
 ## [2.1.0] - 2025-11-28
 
