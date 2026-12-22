@@ -46,6 +46,21 @@ def _mock_echo():
     return Response(json.dumps(payload), status=200, mimetype="application/json")
 
 
+# --- Endpoints used by the layer upload tests -----------------------------
+
+
+@geonode_flask_app.route("/api/v2/uploads/upload", methods=["POST"])
+def _mock_upload():
+    return Response(
+        json.dumps({"execution_id": "x"}), status=201, mimetype="application/json"
+    )
+
+
+@geonode_flask_app.route("/api/v2/executionrequest/<execution_id>")
+def _mock_execution_running(execution_id):
+    return {"request": {"status": "running"}}
+
+
 @geonode_flask_app.route("/api/v2/datasets/")
 def _mock_layer_list():
     query_string = urllib.parse.unquote(request.query_string.decode("utf-8"))

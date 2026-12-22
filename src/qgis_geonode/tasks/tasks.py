@@ -316,6 +316,8 @@ class LayerUploaderTask(qgis.core.QgsTask):
 
         self.upload_received.emit()
         self.response = self._poll_execution_status(execution_id)
+        if self.isCanceled():
+            return False
         return self.response is not None and self.response.ok
 
     def _on_request_finished(self, response: NetworkResponse) -> None:
@@ -378,9 +380,7 @@ class LayerUploaderTask(qgis.core.QgsTask):
             )
             last_response = self.response
             if self.isCanceled():
-                return last_response or self._synthesise_error_response(
-                    poll_url, "Upload tracking cancelled"
-                )
+                break
             if last_response is None or not last_response.ok:
                 return last_response or self._synthesise_error_response(
                     poll_url, "Upload tracking failed: empty response"
@@ -404,8 +404,10 @@ class LayerUploaderTask(qgis.core.QgsTask):
             elapsed_ms += self._POLL_INTERVAL_MS
 
         if self.isCanceled():
-            return last_response or self._synthesise_error_response(
-                poll_url, "Upload tracking cancelled"
+            if last_response is not None and not last_response.ok:
+                return last_response
+            return self._synthesise_error_response(
+                poll_url, "Upload tracking cancelled", kind=ErrorKind.CANCELLED
             )
         return self._synthesise_error_response(
             poll_url,
@@ -478,6 +480,7 @@ class LayerUploaderTask(qgis.core.QgsTask):
         url: typing.Union[QtCore.QUrl, str],
         message: str,
         body: typing.Optional[bytes] = None,
+        kind: ErrorKind = ErrorKind.TRANSPORT,
     ) -> NetworkResponse:
         url_str = url.toString() if isinstance(url, QtCore.QUrl) else url
         request = RequestToPerform(
@@ -488,7 +491,7 @@ class LayerUploaderTask(qgis.core.QgsTask):
             request=request,
             body=body or b"",
             error=NetworkError(
-                kind=ErrorKind.TRANSPORT,
+                kind=kind,
                 url=url_str,
                 message=message,
                 body=body,

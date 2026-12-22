@@ -18,7 +18,7 @@ import pytest
 import qgis.core
 from qgis.PyQt import QtCore, QtNetwork
 
-from qgis_geonode.httpclient import ErrorKind
+from qgis_geonode.httpclient import ErrorKind, NetworkResponse
 from qgis_geonode.tasks.tasks import LayerUploaderTask
 
 
@@ -91,3 +91,57 @@ def test_layer_uploader_task_cancellation(qgis_application, mock_geonode_server,
     assert task.response is not None, "response should be populated even on cancel"
     assert task.response.error is not None
     assert task.response.error.kind == ErrorKind.CANCELLED
+
+
+def _polling_task(task_class=_StubbedUploaderTask):
+    layer = qgis.core.QgsVectorLayer("Point?crs=EPSG:4326", "poll-test-layer", "memory")
+    assert layer.isValid()
+    return task_class(
+        layer=layer,
+        upload_url=QtCore.QUrl(f"{MOCK_BASE}/api/v2/uploads/upload"),
+        allow_public_access=False,
+        authcfg="",
+        network_task_timeout=10000,
+        execution_request_url_template=(
+            f"{MOCK_BASE}/api/v2/executionrequest/{{execution_id}}"
+        ),
+    )
+
+
+def test_layer_uploader_task_cancellation_while_polling(
+    qgis_application, mock_geonode_server, qtbot
+):
+    task = _polling_task()
+    qgis.core.QgsApplication.taskManager().addTask(task)
+    with qtbot.waitSignal(task.upload_received, timeout=10000):
+        pass
+    # the first poll is answered at once: by now the task waits for the next one
+    qtbot.wait(500)
+    with qtbot.waitSignal(task.task_done, timeout=10000) as blocker:
+        task.cancel()
+
+    (result,) = blocker.args
+    assert result is False
+    assert task.response.error is not None
+    assert task.response.error.kind == ErrorKind.CANCELLED
+
+
+class _CancelledAfterPollTask(_StubbedUploaderTask):
+    """The cancel lands just as a poll is answered."""
+
+    def _dispatch_request_blocking(self, request):
+        self.response = NetworkResponse(
+            request=request,
+            http_status=200,
+            body=b'{"request": {"status": "running"}}',
+        )
+        qgis.core.QgsTask.cancel(self)
+
+
+def test_poll_answered_while_cancelling_is_reported_as_cancelled(qgis_application):
+    task = _polling_task(_CancelledAfterPollTask)
+
+    response = task._poll_execution_status("x")
+
+    assert response.error is not None
+    assert response.error.kind == ErrorKind.CANCELLED
