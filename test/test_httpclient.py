@@ -9,6 +9,7 @@ real ``QgsApplication`` is initialised (the transport uses
 """
 
 import pytest
+import qgis.core
 
 from qgis.PyQt import QtCore
 
@@ -94,6 +95,29 @@ def test_timeout(qgis_application, mock_geonode_server, qtbot):
     assert not response.ok
     assert response.error is not None
     assert response.error.kind == ErrorKind.TIMEOUT
+
+
+@pytest.fixture
+def low_qgis_network_timeout():
+    """Lower the QGIS global network timeout, which is a persisted setting."""
+    previous = qgis.core.QgsNetworkAccessManager.timeout()
+    qgis.core.QgsNetworkAccessManager.setTimeout(1000)
+    yield
+    qgis.core.QgsNetworkAccessManager.setTimeout(previous)
+
+
+def test_timeout_above_qgis_network_timeout(
+    qgis_application, mock_geonode_server, qtbot, low_qgis_network_timeout
+):
+    request_obj = Request()
+    req = RequestToPerform(url=_url("/httpclient/slow"))
+    with qtbot.waitSignal(request_obj.finished, timeout=8000) as blocker:
+        # /slow sleeps 2s, longer than the QGIS timeout but within ours.
+        request_obj.send(req, timeout_ms=10000)
+
+    response = blocker.args[0]
+    assert response.ok
+    assert response.http_status == 200
 
 
 # ---------------------------------------------------------------- cancel

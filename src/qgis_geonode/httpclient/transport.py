@@ -223,6 +223,11 @@ class Request(QtCore.QObject):
         # ``tasks/network_task.py:39-44``.
         self._reply.finished.connect(self._on_reply_finished)
 
+        # QGIS aborts the reply after its own global timeout: raise it if needed
+        qgis_timer = self._reply.findChild(QtCore.QTimer, "timeoutTimer")
+        if qgis_timer is not None and qgis_timer.interval() < int(timeout_ms):
+            qgis_timer.setInterval(int(timeout_ms))
+
     def cancel(self) -> None:
         if self._completed:
             return
