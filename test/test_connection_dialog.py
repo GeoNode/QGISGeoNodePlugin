@@ -1,6 +1,7 @@
-"""Cancel paths of the connection dialog.
+"""Cancel and failure paths of the connection dialog.
 
-Requests are cancelled right after being sent, so nothing has to answer them.
+Unless noted, requests are cancelled right after being sent, so nothing has to
+answer them.
 The dialog is never accepted: no connection settings are written.
 """
 
@@ -12,7 +13,7 @@ import pytest
 from qgis.PyQt import QtCore, QtWidgets
 
 from qgis_geonode import apiclient
-from qgis_geonode.conf import ConnectionSettings
+from qgis_geonode.conf import ConnectionSettings, WfsVersion
 from qgis_geonode.gui.connection_dialog import ConnectionDialog
 from qgis_geonode.httpclient import NetworkResponse, RequestToPerform
 
@@ -112,3 +113,38 @@ def test_opening_a_new_or_tested_connection_does_not_test_it(qgis_application, q
 
     _cache_as_supported()
     assert _edit_dialog(qtbot)._test_connection_probe is None
+
+
+def _select_wfs_version(dialog: ConnectionDialog, version: WfsVersion) -> None:
+    dialog.wfs_version_cb.setCurrentIndex(dialog.wfs_version_cb.findData(version))
+
+
+def test_cancelling_wfs_version_detection_keeps_the_selected_version(
+    qgis_application, qtbot
+):
+    _cache_as_supported()
+    dialog = _edit_dialog(qtbot)
+    _select_wfs_version(dialog, WfsVersion.V_2_0_0)
+
+    dialog.detect_wfs_version()
+    with qtbot.waitSignal(dialog.discovery_task.finished, timeout=5000):
+        dialog.detect_wfs_version_pb.click()
+
+    assert dialog.bar.currentItem() is None
+    assert dialog.wfs_version_cb.currentData() is WfsVersion.V_2_0_0
+
+
+def test_failed_wfs_version_detection_warns_and_resets_the_version(
+    qgis_application, qtbot
+):
+    _cache_as_supported()
+    dialog = _edit_dialog(qtbot)
+    _select_wfs_version(dialog, WfsVersion.V_2_0_0)
+
+    # the mock server has no /gs/ows
+    dialog.detect_wfs_version()
+    with qtbot.waitSignal(dialog.discovery_task.finished, timeout=5000):
+        pass
+
+    assert dialog.bar.currentItem().text() == "Unable to detect WFS version"
+    assert dialog.wfs_version_cb.currentData() is WfsVersion.V_1_1_0

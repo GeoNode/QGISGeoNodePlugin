@@ -282,6 +282,9 @@ class ConnectionDialog(QtWidgets.QDialog, DialogUi):
     def handle_wfs_version_detection_test(self, response: NetworkResponse):
         self._restore_button(self.detect_wfs_version_pb, self.detect_wfs_version)
         self.enable_post_test_connection_buttons()
+        if response.error is not None and response.error.kind is ErrorKind.CANCELLED:
+            self.bar.clearWidgets()
+            return
         # TODO: set the default to WfsVersion.AUTO when this QGIS issue has been resolved:
         #
         # https://github.com/qgis/QGIS/issues/47254
