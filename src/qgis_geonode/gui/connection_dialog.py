@@ -129,6 +129,13 @@ class ConnectionDialog(QtWidgets.QDialog, DialogUi):
             )
         )
         self.update_ok_buttons()
+        # OK stays disabled until the connection has been tested
+        if (
+            connection_settings is not None
+            and self.connection_pb.isEnabled()
+            and not is_api_client_supported(connection_settings.base_url)
+        ):
+            self.test_connection()
 
     def validate_geonode_url(self):
 

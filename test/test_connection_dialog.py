@@ -73,6 +73,7 @@ def test_cancelling_the_connection_test_keeps_a_working_connection(
 def test_wfs_version_detection_can_be_cancelled_from_its_button(
     qgis_application, qtbot
 ):
+    _cache_as_supported()
     dialog = _edit_dialog(qtbot)
     original_text = dialog.detect_wfs_version_pb.text()
 
@@ -87,3 +88,27 @@ def test_wfs_version_detection_can_be_cancelled_from_its_button(
     assert dialog.detect_wfs_version_pb.text() == original_text
     assert dialog.wfs_version_cb.isEnabled()
     assert dialog.page_size_sb.isEnabled()
+
+
+def test_opening_an_untested_connection_tests_it(qgis_application, qtbot):
+    dialog = _edit_dialog(qtbot)
+    probe = dialog._test_connection_probe
+    assert probe is not None
+    assert dialog.connection_pb.text() == "Cancel"
+    with qtbot.waitSignal(probe.finished, timeout=5000):
+        dialog.connection_pb.click()
+
+    assert dialog._test_connection_probe is probe
+    assert dialog.bar.currentItem() is None
+    assert dialog.name_le.isEnabled()
+    assert dialog.url_le.isEnabled()
+    assert not _ok_button(dialog).isEnabled()
+
+
+def test_opening_a_new_or_tested_connection_does_not_test_it(qgis_application, qtbot):
+    new_dialog = ConnectionDialog()
+    qtbot.addWidget(new_dialog)
+    assert new_dialog._test_connection_probe is None
+
+    _cache_as_supported()
+    assert _edit_dialog(qtbot)._test_connection_probe is None
