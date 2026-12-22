@@ -193,6 +193,7 @@ class LayerUploaderTask(qgis.core.QgsTask):
 
     _POLL_INTERVAL_MS = 3000
     _POLL_OVERALL_TIMEOUT_MS = 60 * 60 * 1000
+    _CANCEL_CHECK_INTERVAL_MS = 100
 
     layer: qgis.core.QgsMapLayer
     allow_public_access: bool
@@ -204,7 +205,6 @@ class LayerUploaderTask(qgis.core.QgsTask):
     _execution_request_url_template: typing.Optional[str]
     _temporary_directory: typing.Optional[Path]
     _request: typing.Optional[Request]
-    _poll_wait_loop: typing.Optional[QtCore.QEventLoop]
 
     task_done = QtCore.pyqtSignal(bool)
     # Fired once the multipart POST has been accepted by the server (HTTP
@@ -249,7 +249,6 @@ class LayerUploaderTask(qgis.core.QgsTask):
         self._execution_request_url_template = execution_request_url_template
         self._temporary_directory = None
         self._request = None
-        self._poll_wait_loop = None
         self.response = None
         self.upload_response = None
 
@@ -323,12 +322,9 @@ class LayerUploaderTask(qgis.core.QgsTask):
     def _on_request_finished(self, response: NetworkResponse) -> None:
         self.response = response
 
-    def cancel(self) -> None:
-        super().cancel()
-        if self._request is not None:
+    def _cancel_request_if_canceled(self) -> None:
+        if self.isCanceled():
             self._request.cancel()
-        if self._poll_wait_loop is not None:
-            self._poll_wait_loop.quit()
 
     def _dispatch_request_blocking(self, request: RequestToPerform) -> None:
         """Send ``request`` and block until it completes.
@@ -353,12 +349,21 @@ class LayerUploaderTask(qgis.core.QgsTask):
             self._on_request_finished, type=QtCore.Qt.ConnectionType.DirectConnection
         )
         self._request.finished.connect(loop.quit)
+        # the reply lives in this thread, so it is aborted from here: direct
+        # connection for the same reason as above
+        cancel_timer = QtCore.QTimer()
+        cancel_timer.timeout.connect(
+            self._cancel_request_if_canceled,
+            type=QtCore.Qt.ConnectionType.DirectConnection,
+        )
+        cancel_timer.start(self._CANCEL_CHECK_INTERVAL_MS)
         self._request.send(
             request,
             authcfg=self.authcfg or None,
             timeout_ms=self.network_task_timeout,
         )
         loop.exec()
+        cancel_timer.stop()
 
     def _poll_execution_status(self, execution_id: str) -> NetworkResponse:
         """Poll the executionrequest endpoint until the import terminates.
@@ -416,15 +421,12 @@ class LayerUploaderTask(qgis.core.QgsTask):
         )
 
     def _sleep_between_polls(self) -> None:
-        """Block the worker thread for ``_POLL_INTERVAL_MS``, cancellable.
-
-        ``cancel()`` calls ``quit()`` on this loop to interrupt the wait
-        immediately rather than waiting out the full interval.
-        """
-        self._poll_wait_loop = QtCore.QEventLoop()
-        QtCore.QTimer.singleShot(self._POLL_INTERVAL_MS, self._poll_wait_loop.quit)
-        self._poll_wait_loop.exec()
-        self._poll_wait_loop = None
+        """Block the worker thread for ``_POLL_INTERVAL_MS``, or until cancelled."""
+        remaining_ms = self._POLL_INTERVAL_MS
+        while remaining_ms > 0 and not self.isCanceled():
+            step_ms = min(remaining_ms, self._CANCEL_CHECK_INTERVAL_MS)
+            QtCore.QThread.msleep(step_ms)
+            remaining_ms -= step_ms
 
     @staticmethod
     def _parse_execution_id(body: typing.Optional[bytes]) -> typing.Optional[str]:

@@ -57,7 +57,9 @@ class _StubbedUploaderTask(LayerUploaderTask):
         return multipart
 
 
-def test_layer_uploader_task_cancellation(qgis_application, mock_geonode_server, qtbot):
+def test_layer_uploader_task_cancellation(
+    qgis_application, mock_geonode_server, qtbot, qtlog
+):
     # An in-memory layer is enough — the stubbed methods above never
     # actually export it. We only need a valid QgsMapLayer to satisfy the
     # constructor and the layer.dataProvider().dataSourceUri() read inside
@@ -91,6 +93,8 @@ def test_layer_uploader_task_cancellation(qgis_application, mock_geonode_server,
     assert task.response is not None, "response should be populated even on cancel"
     assert task.response.error is not None
     assert task.response.error.kind == ErrorKind.CANCELLED
+    # the reply belongs to the worker thread and must be aborted from there
+    assert not [r.message for r in qtlog.records if "another thread" in r.message]
 
 
 def _polling_task(task_class=_StubbedUploaderTask):
@@ -117,7 +121,8 @@ def test_layer_uploader_task_cancellation_while_polling(
         pass
     # the first poll is answered at once: by now the task waits for the next one
     qtbot.wait(500)
-    with qtbot.waitSignal(task.task_done, timeout=10000) as blocker:
+    # shorter than the poll interval: the cancel must interrupt the wait
+    with qtbot.waitSignal(task.task_done, timeout=1500) as blocker:
         task.cancel()
 
     (result,) = blocker.args
