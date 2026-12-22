@@ -5,6 +5,7 @@ GEONODE_3_ROOT holds the endpoints registered by GeoNode 3.3.3.
 """
 
 import json
+import time
 import typing
 
 import pytest
@@ -129,6 +130,14 @@ def test_a_non_api_root_is_unknown_rather_than_rejected(body, http_status, faile
 def test_a_cancelled_probe_keeps_the_previous_verdict():
     _probe(json.dumps(GEONODE_5_ROOT).encode())
     _probe(b"", http_status=None, failed=True, kind=ErrorKind.CANCELLED)
+    assert apiclient.api_client_support(BASE_URL) is apiclient.ApiSupport.SUPPORTED
+    assert apiclient.has_metadata_api(BASE_URL)
+
+
+def test_a_verdict_does_not_expire(monkeypatch):
+    _probe(json.dumps(GEONODE_5_ROOT).encode())
+    an_hour_later = time.monotonic() + 3600
+    monkeypatch.setattr(time, "monotonic", lambda: an_hour_later)
     assert apiclient.api_client_support(BASE_URL) is apiclient.ApiSupport.SUPPORTED
     assert apiclient.has_metadata_api(BASE_URL)
 

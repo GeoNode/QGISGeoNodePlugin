@@ -524,7 +524,7 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
             # settled rejection - discover_api_client would just loop back here
             self.search_finished.emit(api_support_check().unsupported_message())
         elif support is not ApiSupport.SUPPORTED and not probed:
-            # cache cold or stale
+            # not probed yet, or the last probe failed
             self.discover_api_client(
                 next_=self.search_geonode,
                 reset_pagination=reset_pagination,

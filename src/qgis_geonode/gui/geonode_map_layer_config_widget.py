@@ -142,7 +142,7 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
             self.upload_layer_pb.clicked.connect(self.upload_layer_to_geonode)
             self._refresh_upload_connections()
         # the style and metadata controls need this layer's own api client,
-        # and the api-support cache (5-min TTL) is otherwise only warmed by
+        # and the api-support cache is otherwise only warmed by
         # the Data Source Manager's GeoNode tab
         if self._layer_came_from_geonode:
             self._probe_origin_connection()

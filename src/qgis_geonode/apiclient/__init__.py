@@ -3,7 +3,6 @@ import dataclasses
 import enum
 import importlib
 import json
-import time
 import typing
 
 from qgis.PyQt import QtCore
@@ -12,7 +11,6 @@ from ..httpclient import ErrorKind, NetworkResponse, Request, RequestToPerform
 from ..utils import tr
 
 SUPPORTED_API_CLIENT = "/api/v2/"
-_CACHE_TTL_SECONDS = 5 * 60
 
 
 class ApiSupport(enum.Enum):
@@ -20,7 +18,7 @@ class ApiSupport(enum.Enum):
 
     SUPPORTED = "supported"
     UNSUPPORTED = "unsupported"  # answered, and turned down
-    UNKNOWN = "unknown"  # not probed recently, unreachable, or not an API root
+    UNKNOWN = "unknown"  # not probed, unreachable, or not an API root
 
 
 class ApiSupportCheck(abc.ABC):
@@ -78,7 +76,7 @@ def set_api_support_check(check: ApiSupportCheck) -> None:
 
 @dataclasses.dataclass()
 class _CachedApiRoot:
-    """Memoised result of a recent ``/api/v2/`` probe.
+    """Memoised result of the last ``/api/v2/`` probe.
 
     ``root`` is the parsed JSON dict on success, ``None`` on failure.
     ``support`` is the verdict reached on the same probe and is kept as a
@@ -87,10 +85,6 @@ class _CachedApiRoot:
 
     support: ApiSupport
     root: typing.Optional[typing.Dict]
-    fetched_at: float
-
-    def is_fresh(self) -> bool:
-        return (time.monotonic() - self.fetched_at) < _CACHE_TTL_SECONDS
 
 
 _api_v2_cache: typing.Dict[str, _CachedApiRoot] = {}
@@ -101,12 +95,11 @@ def _api_root_url(base_url: str) -> str:
 
 
 def api_client_support(base_url: str) -> ApiSupport:
-    """Cache-only verdict; ``UNKNOWN`` when the URL hasn't been probed
-    recently. Trigger :func:`probe_api_client` first if a fresh answer is
-    needed.
+    """Cache-only verdict; ``UNKNOWN`` when the URL hasn't been probed.
+    Trigger :func:`probe_api_client` first if a fresh answer is needed.
     """
     entry = _api_v2_cache.get(base_url)
-    if entry is None or not entry.is_fresh():
+    if entry is None:
         return ApiSupport.UNKNOWN
     return entry.support
 
@@ -119,7 +112,7 @@ def is_api_client_supported(base_url: str) -> bool:
 def has_metadata_api(base_url: str) -> bool:
     """Cache-only check for the ``metadata`` key in the API root."""
     entry = _api_v2_cache.get(base_url)
-    if entry is None or not entry.is_fresh() or entry.root is None:
+    if entry is None or entry.root is None:
         return False
     return "metadata" in entry.root
 
@@ -171,11 +164,7 @@ def _ingest_probe_response(base_url: str, response: NetworkResponse) -> None:
             # answering /api/v2/ is not enough - the check decides
             root = decoded
             support = _api_support_check.check(decoded)
-    _api_v2_cache[base_url] = _CachedApiRoot(
-        support=support,
-        root=root,
-        fetched_at=time.monotonic(),
-    )
+    _api_v2_cache[base_url] = _CachedApiRoot(support=support, root=root)
 
 
 def get_geonode_client(
