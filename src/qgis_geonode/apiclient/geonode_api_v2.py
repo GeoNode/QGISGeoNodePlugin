@@ -165,6 +165,7 @@ class GeoNodeApiClient(BaseGeonodeClient):
                 f"Could not parse server response into a dataset: {str(exc)}",
                 debug=False,
             )
+            self.dataset_detail_error_received.emit(self._parse_error(response))
             return
         if dataset.dataset_sub_type == models.GeonodeResourceType.VECTOR_LAYER:
             self.get_dataset_style(dataset, emit_dataset_detail_received=True)
@@ -289,6 +290,7 @@ class GeoNodeApiClient(BaseGeonodeClient):
                 f"Could not parse server response into a dataset: {str(exc)}",
                 debug=False,
             )
+            self.dataset_detail_error_received.emit(self._parse_error(response))
             return
         # check if the request is from a WFS to see if it will retrieve the style
         if get_style_too and authenticated:
@@ -344,16 +346,18 @@ class GeoNodeApiClient(BaseGeonodeClient):
             QtCore.QByteArray(response.body)
         )
         if deserialized is None:
-            error_signal.emit(
-                NetworkError(
-                    kind=ErrorKind.TRANSPORT,
-                    url=response.request.url.toString(),
-                    message="Could not parse response from remote GeoNode",
-                    http_status=response.http_status,
-                )
-            )
+            error_signal.emit(self._parse_error(response))
             return None
         return deserialized
+
+    @staticmethod
+    def _parse_error(response: NetworkResponse) -> NetworkError:
+        return NetworkError(
+            kind=ErrorKind.TRANSPORT,
+            url=response.request.url.toString(),
+            message="Could not parse response from remote GeoNode",
+            http_status=response.http_status,
+        )
 
     def _get_sld_url(self, raw_style: typing.Dict) -> typing.Optional[str]:
         auth_manager = qgis.core.QgsApplication.authManager()

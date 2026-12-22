@@ -12,6 +12,7 @@ from qgis_geonode.apiclient import (
     geonode_api_v2,
     models,
 )
+from qgis_geonode.httpclient import NetworkResponse, RequestToPerform
 from qgis_geonode.utils import url_from_geoserver
 
 
@@ -372,3 +373,22 @@ def test_get_common_model_properties_client():
     result = client._get_common_model_properties(raw_dataset)
     for k, v in expected.items():
         assert result[k] == v
+
+
+@pytest.mark.parametrize(
+    "handler_name", ["handle_dataset_detail", "handle_dataset_detail_from_id"]
+)
+def test_dataset_detail_that_cannot_be_parsed_emits_error(handler_name):
+    client = geonode_api_v2.GeoNodeApiClient(
+        "http://fake.com", 10, WfsVersion.V_1_1_0, 0
+    )
+    errors = []
+    client.dataset_detail_error_received.connect(errors.append)
+    response = NetworkResponse(
+        request=RequestToPerform(url=client.get_dataset_detail_url(1)),
+        http_status=200,
+        body=b"{}",
+    )
+    getattr(client, handler_name)(response)
+    assert len(errors) == 1
+    assert errors[0].url == "http://fake.com/api/v2/datasets/1/"

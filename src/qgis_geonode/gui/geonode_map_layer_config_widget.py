@@ -122,6 +122,7 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
             self._has_metadata_api = has_metadata_api(self.connection_settings.base_url)
         else:
             self._api_client = None
+        self._connect_metadata_download_handlers()
         self._connection_probes: typing.List[Request] = []
         self._layer_came_from_geonode = (
             self.layer.customProperty(models.DATASET_CONNECTION_CUSTOM_PROPERTY_KEY)
@@ -340,19 +341,17 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
     def download_metadata(self) -> None:
         """Initiate download of metadata from the remote GeoNode"""
 
-        self._api_client.dataset_detail_received.connect(
-            self.handle_metadata_downloaded
-        )
-        self._api_client.dataset_detail_error_received.connect(
-            self.handle_metadata_downloaded
-        )
         self._toggle_metadata_controls(enabled=False)
         self._show_message("Retrieving metadata...", add_loading_widget=True)
         dataset = self.get_dataset()
         self._api_client.get_dataset_detail(dataset, get_style_too=False)
 
-    def handle_metadata_download_error(self) -> None:
-        log("inside handle_metadata_download_error")
+    def handle_metadata_download_error(self, error: NetworkError) -> None:
+        self._toggle_metadata_controls(enabled=True)
+        self._show_message(
+            f"Unable to retrieve GeoNode metadata: {error.message}",
+            level=qgis.core.Qgis.Warning,
+        )
 
     def handle_metadata_downloaded(self, downloaded_dataset: models.Dataset) -> None:
         self._toggle_metadata_controls(enabled=True)
@@ -585,7 +584,18 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
         ):
             self._api_client = get_geonode_client(self.connection_settings)
             self._has_metadata_api = has_metadata_api(self.connection_settings.base_url)
+            self._connect_metadata_download_handlers()
             self._toggle_geonode_layer_controls()
+
+    def _connect_metadata_download_handlers(self) -> None:
+        if self._api_client is None:
+            return
+        self._api_client.dataset_detail_received.connect(
+            self.handle_metadata_downloaded
+        )
+        self._api_client.dataset_detail_error_received.connect(
+            self.handle_metadata_download_error
+        )
 
     def _refresh_upload_connections(self) -> None:
         """Offer the saved connections as upload targets.

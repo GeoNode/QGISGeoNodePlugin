@@ -14,7 +14,9 @@ from qgis_geonode.gui.geonode_map_layer_config_widget import (
     GeonodeMapLayerConfigWidget,
 )
 from qgis_geonode.httpclient import (
+    ErrorKind,
     HttpMethod,
+    NetworkError,
     NetworkResponse,
     Request,
     RequestToPerform,
@@ -140,3 +142,31 @@ def test_metadata_upload_endpoint_when_the_widget_probes(connection, sent_reques
     widget.upload_metadata()
     (request,) = sent_requests
     assert request.url.toString() == f"{OTHER_SITE_URL}/api/v2/metadata/instance/7"
+
+
+def test_metadata_download_error_is_shown(connection, sent_requests):
+    apiclient._ingest_probe_response(CONNECTION_URL, _probe_response(True))
+    widget = _widget(connection, CONNECTION_URL)
+    widget.download_metadata()
+    assert not widget.metadata_gb.isEnabled()
+    widget._api_client.dataset_detail_error_received.emit(
+        NetworkError(
+            kind=ErrorKind.HTTP,
+            url=f"{CONNECTION_URL}/api/v2/datasets/7/",
+            message="Not Found",
+            http_status=404,
+        )
+    )
+    assert widget.metadata_gb.isEnabled()
+    assert "Not Found" in widget.message_bar.currentItem().text()
+
+
+def test_downloaded_metadata_is_applied_once_per_download(connection, sent_requests):
+    apiclient._ingest_probe_response(CONNECTION_URL, _probe_response(True))
+    widget = _widget(connection, CONNECTION_URL)
+    applied = []
+    widget.layer.metadataChanged.connect(lambda: applied.append(True))
+    for expected in (1, 2):
+        widget.download_metadata()
+        widget._api_client.dataset_detail_received.emit(_dataset(CONNECTION_URL))
+        assert len(applied) == expected
