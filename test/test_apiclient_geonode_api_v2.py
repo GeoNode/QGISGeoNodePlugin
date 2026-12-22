@@ -1,6 +1,7 @@
 import datetime as dt
 import typing
 import uuid
+from unittest import mock
 
 import pytest
 
@@ -392,3 +393,20 @@ def test_dataset_detail_that_cannot_be_parsed_emits_error(handler_name):
     getattr(client, handler_name)(response)
     assert len(errors) == 1
     assert errors[0].url == "http://fake.com/api/v2/datasets/1/"
+
+
+def test_raster_detail_is_emitted_when_the_style_is_asked_too(monkeypatch):
+    client = geonode_api_v2.GeoNodeApiClient(
+        "http://fake.com", 10, WfsVersion.V_1_1_0, 0
+    )
+    dataset = mock.Mock(dataset_sub_type=models.GeonodeResourceType.RASTER_LAYER)
+    monkeypatch.setattr(client, "_parse_dataset_detail", lambda raw: dataset)
+    received = []
+    client.dataset_detail_received.connect(received.append)
+    response = NetworkResponse(
+        request=RequestToPerform(url=client.get_dataset_detail_url(1)),
+        http_status=200,
+        body=b'{"dataset": {}}',
+    )
+    client.handle_dataset_detail(response, get_style_too=True, authenticated=True)
+    assert received == [dataset]

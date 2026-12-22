@@ -292,17 +292,13 @@ class GeoNodeApiClient(BaseGeonodeClient):
             )
             self.dataset_detail_error_received.emit(self._parse_error(response))
             return
-        # check if the request is from a WFS to see if it will retrieve the style
-        if get_style_too and authenticated:
-            is_vector = (
-                dataset.dataset_sub_type == models.GeonodeResourceType.VECTOR_LAYER
-            )
-            should_load_vector_style = (
-                models.ApiClientCapability.LOAD_VECTOR_LAYER_STYLE in self.capabilities
-            )
-            # Check if the layer is vector and if it has the permissions to read the style
-            if is_vector and should_load_vector_style:
-                self.get_dataset_style(dataset, emit_dataset_detail_received=True)
+        # the style is retrieved only for vector layers, when the request is from a WFS
+        is_vector = dataset.dataset_sub_type == models.GeonodeResourceType.VECTOR_LAYER
+        should_load_vector_style = (
+            models.ApiClientCapability.LOAD_VECTOR_LAYER_STYLE in self.capabilities
+        )
+        if get_style_too and authenticated and is_vector and should_load_vector_style:
+            self.get_dataset_style(dataset, emit_dataset_detail_received=True)
         else:
             self.dataset_detail_received.emit(dataset)
 
