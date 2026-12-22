@@ -260,6 +260,14 @@ class SearchResultWidget(QtWidgets.QWidget, WidgetUi):
 
     def handle_loading_error(self):
         message = f"Unable to load layer {self.brief_dataset.title}: {self.dataset_loader_task._exception}"
+        task = self.dataset_loader_task
+        if task.service_type == models.GeonodeService.OGC_WCS and task.layer is None:
+            message = (
+                f"QGIS could not load layer {self.brief_dataset.title} via WCS. "
+                "QGIS supports WCS 1.0 and 1.1 only and the server most likely "
+                "provides a newer version. This is a limitation of QGIS, not of the "
+                f"GeoNode plugin: load the layer via WMS instead. ({task._exception})"
+            )
         self.data_source_widget.show_message(message, level=qgis.core.Qgis.Critical)
         self.handle_layer_load_end(clear_message_bar=False)
 

@@ -375,3 +375,20 @@ def test_enter_in_title_does_not_search_during_the_connection_check(
     monkeypatch.setattr(widget.api_client, "get_dataset_list", mock.Mock())
     qtbot.keyClick(widget.title_le, QtCore.Qt.Key.Key_Return)
     assert searches == [True]
+
+
+@pytest.mark.parametrize("service, hinted", [("OGC_WCS", True), ("OGC_WFS", False)])
+def test_failed_wcs_load_mentions_the_supported_versions(
+    widget_module, service, hinted
+):
+    from qgis_geonode.apiclient import models
+    from qgis_geonode.gui.search_result_widget import SearchResultWidget
+
+    result_widget = mock.Mock(
+        dataset_loader_task=mock.Mock(
+            service_type=models.GeonodeService[service], layer=None
+        )
+    )
+    SearchResultWidget.handle_loading_error(result_widget)
+    message = result_widget.data_source_widget.show_message.call_args.args[0]
+    assert ("limitation of QGIS" in message) is hinted
