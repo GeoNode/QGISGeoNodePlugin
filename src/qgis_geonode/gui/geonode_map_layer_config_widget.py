@@ -246,9 +246,11 @@ class GeonodeMapLayerConfigWidget(qgis.gui.QgsMapLayerConfigWidget, WidgetUi):
             add_loading_widget=True,
             cancel_callback=self._upload_style_request.cancel,
         )
+        # GeoServer 3 rejects a PUT on the ".sld" URL
+        style_url = dataset.default_style.sld_url.removesuffix(".sld")
         self._upload_style_request.send(
             RequestToPerform(
-                url=QtCore.QUrl(dataset.default_style.sld_url),
+                url=QtCore.QUrl(style_url),
                 method=HttpMethod.PUT,
                 payload=serialized_sld,
                 content_type=content_type,

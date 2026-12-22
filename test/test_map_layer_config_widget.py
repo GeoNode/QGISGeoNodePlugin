@@ -170,3 +170,16 @@ def test_downloaded_metadata_is_applied_once_per_download(connection, sent_reque
         widget.download_metadata()
         widget._api_client.dataset_detail_received.emit(_dataset(CONNECTION_URL))
         assert len(applied) == expected
+
+
+def test_style_is_uploaded_to_the_url_without_sld_suffix(connection, sent_requests):
+    apiclient._ingest_probe_response(CONNECTION_URL, _probe_response(True))
+    widget = _widget(connection, CONNECTION_URL)
+    style_url = f"{CONNECTION_URL}/gs/rest/workspaces/geonode/styles/test"
+    dataset = widget.get_dataset()
+    dataset.default_style.sld_url = f"{style_url}.sld"
+    widget.update_dataset(dataset)
+    widget.upload_style()
+    (request,) = sent_requests
+    assert request.method == HttpMethod.PUT
+    assert request.url.toString() == style_url
