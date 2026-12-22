@@ -307,3 +307,24 @@ def test_search_buttons_after_activating_a_valid_connection(
     assert widget.api_client is not None
     # one page: nowhere to go with Previous and Next
     assert _search_buttons_enabled(widget) == [expected, False, False]
+
+
+def test_search_requests_the_first_page(servers, make_widget, qtbot, monkeypatch):
+    servers.serve(URL_A, GEONODE_4_ROOT)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    qtbot.wait(100)
+    requested = []
+    monkeypatch.setattr(
+        widget.api_client,
+        "get_dataset_list",
+        lambda search_filters: requested.append(search_filters.page),
+    )
+    third_of_five = apiclient.models.GeonodePaginationInfo(
+        total_records=50, current_page=3, page_size=10
+    )
+    for button in (widget.next_btn, widget.previous_btn, widget.search_btn):
+        # the answer to the previous search
+        widget.handle_dataset_list([], third_of_five)
+        button.click()
+    assert requested == [4, 2, 1]

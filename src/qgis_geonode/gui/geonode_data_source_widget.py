@@ -506,16 +506,16 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
             next_(*next_args, **next_kwargs)
 
     def search_geonode(self, reset_pagination: bool = False, probed: bool = False):
+        if reset_pagination:
+            self.current_page = 1
+            self.total_pages = 1
+
         search_params = self.get_search_filters()
 
         if len(search_params.layer_types) == 0:
             return
 
         self.search_started.emit()
-
-        if reset_pagination:
-            self.current_page = 1
-            self.total_pages = 1
 
         current_connection = conf.settings_manager.get_current_connection_settings()
 
