@@ -389,7 +389,7 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
     def update_gui(self, connection_settings: conf.ConnectionSettings):
         """Update our UI based on the capabilities of the current API client"""
         for search_widget in self._search_controls:
-            search_widget.setEnabled(True)
+            search_widget.setEnabled(self.api_client is not None)
         self._usable_search_filters = self._get_usable_search_filters()
         self._unusable_search_filters = [
             i for i in self._search_filters if i not in self._usable_search_filters

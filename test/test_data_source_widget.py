@@ -328,3 +328,29 @@ def test_search_requests_the_first_page(servers, make_widget, qtbot, monkeypatch
         widget.handle_dataset_list([], third_of_five)
         button.click()
     assert requested == [4, 2, 1]
+
+
+@pytest.mark.parametrize(
+    "api_root",
+    [
+        pytest.param(UNREACHABLE, id="unreachable"),
+        pytest.param(GEONODE_3_ROOT, id="geonode-3"),
+    ],
+)
+def test_sorting_and_pagination_are_disabled_on_unusable_connection(
+    servers, make_widget, qtbot, api_root
+):
+    servers.serve(URL_A, api_root)
+    servers.serve(URL_B, GEONODE_4_ROOT)
+    _add_connection("a", URL_A, current=True)
+    _add_connection("b", URL_B)
+    widget = make_widget()
+    controls = (
+        widget.sort_field_cmb,
+        widget.reverse_order_chb,
+        widget.pagination_info_la,
+    )
+    for index, expected in ((0, False), (1, True), (0, False)):
+        widget.connections_cmb.setCurrentIndex(index)
+        qtbot.wait(100)
+        assert [control.isEnabled() for control in controls] == [expected] * 3
