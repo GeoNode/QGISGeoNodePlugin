@@ -343,11 +343,9 @@ class GeonodeDataSourceWidget(qgis.gui.QgsAbstractDataSourceWidget, WidgetUi):
                 self._load_sorting_fields()
                 self.api_client.dataset_list_received.connect(self.handle_dataset_list)
                 self.api_client.search_error_received.connect(self.handle_search_error)
-            self.toggle_search_buttons(enable=True)
         self.update_gui(current_connection)
-        if self.api_client is None:
-            # update_gui() enables every search control
-            self.toggle_search_buttons(enable=False)
+        # update_gui() enables every search control
+        self.toggle_search_buttons(enable=self.api_client is not None)
 
     def toggle_search_buttons(self, enable: typing.Optional[bool] = None):
         enable_search = False

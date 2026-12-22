@@ -282,3 +282,28 @@ def test_search_buttons_are_disabled_on_unusable_connection(
     widget.search_geonode()
     qtbot.wait(100)
     assert _search_buttons_enabled(widget) == [False, False, False]
+
+
+_VECTOR = apiclient.models.GeonodeResourceType.VECTOR_LAYER
+
+
+@pytest.mark.parametrize(
+    "layer_types, expected",
+    [
+        pytest.param([_VECTOR], True, id="vector"),
+        pytest.param([], False, id="no-resource-type"),
+    ],
+)
+def test_search_buttons_after_activating_a_valid_connection(
+    servers, make_widget, qtbot, layer_types, expected
+):
+    conf.settings_manager.store_current_search_filters(
+        apiclient.models.GeonodeApiSearchFilters(layer_types=layer_types)
+    )
+    servers.serve(URL_A, GEONODE_4_ROOT)
+    _add_connection("a", URL_A, current=True)
+    widget = make_widget()
+    qtbot.wait(100)
+    assert widget.api_client is not None
+    # one page: nowhere to go with Previous and Next
+    assert _search_buttons_enabled(widget) == [expected, False, False]
